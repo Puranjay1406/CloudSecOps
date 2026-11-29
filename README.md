@@ -1,4 +1,4 @@
-# 🛡️ CloudSecOps - Enterprise Cloud Security, Audit & Auto-Remediation Platform
+# 🛡️ CloudSecOps - Cloud Security, Audit, Auto-Remediation & Architecture Design Platform
 
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
@@ -6,6 +6,8 @@
 
 
 An end-to-end, full-stack **Cloud Security Operations & Compliance Platform** built on AWS. It enables cloud engineers and security teams to connect their AWS accounts, continuously scan infrastructure across **EC2, S3, RDS, IAM, and VPC Security Groups**, calculate risk scores, generate CloudWatch metric dashboards, dispatch severity-routed SNS alerts, produce executive HTML audit reports, and safely auto-remediate misconfigurations with 1 click.
+
+**New: Architecture Design.** Give CloudSecOps the address of a website hosted in the connected account. It maps the AWS resources behind that site, draws the architecture, and reports design faults and improvements.
 
 ---
 
@@ -65,6 +67,18 @@ flowchart TD
     UI_REM --> FIX
     FIX -->|Patch Misconfiguration| AWS_TARGET
     FIX -->|Update Status to RESOLVED| DDB
+```
+
+### Architecture Design pipeline
+
+```mermaid
+flowchart LR
+    URL["Website URL"] --> PROBE["Outside probe\n(DNS, TLS, headers)"]
+    PROBE --> MATCH["Entry-point match\n(in the connected account)"]
+    MATCH --> SCAN["Page-source scan\n(back-end addresses)"]
+    SCAN --> MAP["Architecture map\n(resources and links)"]
+    MAP --> RULES["Design rules\n(findings and score)"]
+    RULES --> TAB["Architecture Design tab"]
 ```
 
 ---
@@ -128,6 +142,48 @@ Enforces safe, zero-downtime automated fixes without service disruption:
 5. `fix_open_security_group`: Revokes 0.0.0.0/0 ingress on SSH (port 22) and RDP (port 3389).
 - Supports both **1-Click Single Finding Fix** in the findings table and **Bulk Auto-Remediation**.
 
+> **Review before applying a fix.** A fix is chosen from the finding alone and does not know how a resource is used. For example, enabling Block Public Access on a bucket that hosts a website takes that website offline. The Architecture Design tab can show how a resource is used before you change it.
+
+### 9. 🏗️ Architecture Design (URL-based architecture mapping)
+Enter the address of a website hosted in the connected AWS account. CloudSecOps works out what the site is built from and how well it is designed.
+
+**How it works**
+1. **Outside probe**: resolves the address and makes one HTTP and one HTTPS request to read the TLS setup, redirect behaviour and security headers.
+2. **Entry-point match**: finds the resource in the connected account that the address lands on. This also proves the site belongs to that account.
+3. **Page-source scan**: reads the site's own HTML and scripts for the back-end addresses the browser calls.
+4. **Architecture map**: collects resources and the links between them, then keeps the part connected to the entry point.
+5. **Design rules**: turns the map into findings, each with a severity, a Well-Architected pillar, the evidence and a suggested change.
+
+**What it can map**
+
+| Area | Covered |
+| :--- | :--- |
+| Entry points | S3 static websites, CloudFront distributions, load balancers (application, network, classic), EC2 instances by public IP |
+| Behind the entry point | S3, CloudFront origins, API Gateway (REST and HTTP), Lambda, EventBridge rules and schedules, SNS, DynamoDB |
+| How links are found | Request path, event wiring, names in Lambda environment variables, IAM role permissions, addresses in the page source, CloudFormation stack membership |
+
+**What it reports**
+- 19 rules across four Well-Architected pillars: Security, Reliability, Performance efficiency and Operational excellence.
+- Examples: HTTP-only sites, public website buckets, APIs with no authorization that can reach an outside service, IAM roles shared by several functions, tables without deletion protection.
+- An architecture score out of 100 using the same penalty points as the compliance score (Critical 20, High 10, Medium 4, Low 1) and the same A to F grades.
+- A diagram of the mapped architecture, the links with their evidence, and a permissions summary per IAM role.
+
+**Safeguards**
+- Read-only: no AWS resource is changed, and no auto-fix is applied to these findings.
+- Kept apart from the Overview findings, so the compliance score is unaffected.
+- Only publicly reachable addresses are probed; internal addresses are refused.
+- A site that is not in the connected account is not mapped.
+- Environment variable values are never stored or shown (only their names), and e-mail addresses are masked.
+
+**Example result**: on a serverless news-digest application, one URL produced a map of 14 resources and 18 direct links, 12 findings and a score of 64 (Grade C).
+
+**Current limits**
+- Links that exist only inside function code cannot be seen.
+- One account and one region per analysis.
+- Server-based parts behind a load balancer (target groups, EC2, RDS) and cost rules are not mapped yet.
+- The latest result is held in memory and is lost when the dashboard restarts.
+- Severities and score weights are this project's own choices.
+
 ---
 
 ## 🚀 Quickstart Guide
@@ -136,12 +192,20 @@ Enforces safe, zero-downtime automated fixes without service disruption:
 - Python 3.11+
 - AWS Account with AWS CLI configured (or IAM credentials)
 - Active DynamoDB table `SecurityFindings` (Primary Key: `finding_id` [String], Sort Key: `timestamp` [String])
+- SNS topic `cloudsecops-alerts` (if it is missing, alerts fall back to the first topic in the account)
+
+Create both once per account (see `DEPLOYMENT.md` for the full setup):
+```bash
+aws dynamodb create-table --table-name SecurityFindings --attribute-definitions AttributeName=finding_id,AttributeType=S AttributeName=timestamp,AttributeType=S --key-schema AttributeName=finding_id,KeyType=HASH AttributeName=timestamp,KeyType=RANGE --billing-mode PAY_PER_REQUEST --region ap-south-1
+aws sns create-topic --name cloudsecops-alerts --region ap-south-1
+```
+The Architecture Design tab needs neither of these; it only needs a connected account.
 
 ### Installation
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/sharanaprabhuty/CloudSecOps.git
+   git clone https://github.com/Puranjay1406/CloudSecOps.git
    cd CloudSecOps
    ```
 
@@ -170,6 +234,46 @@ Enforces safe, zero-downtime automated fixes without service disruption:
    - In the top banner, select your active AWS profile (`cloudsecops` or `default`) or input your IAM Access Key & Secret Key.
    - Click **Connect & Sync Account**.
    - Your account findings, compliance grade, CloudWatch widgets, and reports will populate automatically!
+
+6. **Analyze a website's architecture**:
+   - Open the **Architecture Design** tab, enter the address of a website hosted in the connected account, and click **Analyze**.
+   - Or run it from a terminal:
+     ```bash
+     python -m architecture_package.analyzer https://your-site.example.com --summary
+     python -m architecture_package.analyzer https://your-site.example.com --region ap-south-1
+     python -m architecture_package.analyzer https://your-site.example.com --probe-only
+     ```
+   - The site's region is read from its address when possible. For CloudFront or custom domains, pass `--region` (or connect the dashboard in the application's region).
+
+### Permissions for Architecture Design
+The AWS managed policy `ReadOnlyAccess` covers everything it reads. For a narrower policy, allow these read-only actions:
+```
+cloudfront:ListDistributions          elasticloadbalancing:DescribeLoadBalancers   ec2:DescribeNetworkInterfaces
+s3:ListAllMyBuckets                   s3:GetBucketWebsite                          s3:GetBucketPolicyStatus
+s3:GetBucketVersioning                s3:GetBucketPublicAccessBlock                s3:GetEncryptionConfiguration
+s3:GetBucketNotification              lambda:ListFunctions                         lambda:ListFunctionUrlConfigs
+lambda:ListEventSourceMappings        apigateway:GET                               dynamodb:ListTables
+dynamodb:DescribeTable                sns:ListTopics                               sns:ListSubscriptions
+events:ListRules                      events:ListTargetsByRule                     scheduler:ListSchedules
+scheduler:GetSchedule                 iam:ListRolePolicies                         iam:GetRolePolicy
+iam:ListAttachedRolePolicies          iam:GetPolicy                                iam:GetPolicyVersion
+cloudformation:DescribeStackResources
+```
+A service the credentials cannot read is skipped and listed under "Coverage notes"; the rest of the analysis still runs.
+
+---
+
+## 📁 Architecture Design Module Layout
+
+| File | Purpose |
+| :--- | :--- |
+| `architecture_package/analyzer.py` | Runs the five steps in order; also the command-line entry point |
+| `architecture_package/probe.py` | Outside probe: DNS, TLS, redirect and security headers |
+| `architecture_package/matcher.py` | Finds the entry-point resource in the connected account |
+| `architecture_package/frontend_scan.py` | Reads the page source for back-end addresses |
+| `architecture_package/discovery.py` | Collects resources and links, and builds the architecture map |
+| `architecture_package/rules.py` | Design rules, score and grade |
+| `templates/dashboard.html` | The Architecture Design tab |
 
 ---
 
@@ -207,8 +311,11 @@ pytest tests/test_full_pipeline.py -v
 | `/api/reports/preview/<file>` | `GET` | Opens report preview |
 | `/api/remediate-finding/<id>` | `POST` | Safely remediates a single specific finding |
 | `/api/trigger-auto-remediate` | `POST` | Runs auto-remediation engine for all eligible findings |
+| `/api/architecture/analyze` | `POST` | Maps the architecture behind a website URL in the connected account and returns design findings |
+| `/api/architecture/latest` | `GET` | Returns the most recent architecture analysis |
 
 ---
 
 ## 🛡️ License & Authors
-Developed by **Sharanaprabhu** for advanced Cloud Security Operations & DevSecOps Engineering. 
+- Core platform (auditor, cost analyzer, risk scorer, alerting, reports, auto-remediation and dashboard) developed by **Sharanaprabhu** for advanced Cloud Security Operations & DevSecOps Engineering.
+- Architecture Design module (URL-based architecture mapping, design rules and dashboard tab) developed by **Venkata_Puranjay**.
