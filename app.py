@@ -25,6 +25,7 @@ from report_generator_package.report_generator import (
 from auditor_package.auditor import run_runtime_audit
 from cost_analyzer_package.cost_analyzer import run_cost_analysis
 from risk_scorer_package.risk_scorer import run_risk_scoring
+from architecture_package.analyzer import run_architecture_analysis
 
 app = Flask(__name__)
 
@@ -586,6 +587,35 @@ def remediate_single(finding_id):
         return jsonify(res), 400
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
+
+# --- Architecture Check Endpoints ---
+# Holds the most recent analysis so the dashboard can re-display it.
+architecture_state = {'latest': None}
+
+@app.route('/api/architecture/analyze', methods=['POST'])
+def analyze_architecture():
+    if not aws_mgr.is_connected:
+        return jsonify({"success": False, "error": "No AWS Account connected. Please connect an account first."}), 400
+
+    data = request.get_json(silent=True) or {}
+    url = str(data.get('url') or '').strip()
+    if not url:
+        return jsonify({"success": False, "error": "A website URL is required."}), 400
+
+    try:
+        result = run_architecture_analysis(url, session=aws_mgr.session, region=aws_mgr.region)
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+    if not result.get('success'):
+        return jsonify(result), 400
+
+    architecture_state['latest'] = result
+    return jsonify(result)
+
+@app.route('/api/architecture/latest')
+def latest_architecture():
+    return jsonify({"success": True, "result": architecture_state['latest']})
 
 # --- Individual Lambda Triggers ---
 @app.route('/api/trigger-auditor', methods=['POST'])

@@ -11,6 +11,8 @@
     <!-- Tailwind CSS & Chart.js -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -173,6 +175,9 @@
             </button>
             <button onclick="switchTab('remediation')" id="tab-remediation" class="tab-btn px-4 py-2.5 text-slate-400 hover:text-white transition flex items-center gap-2">
                 <span>🔧</span> Auto-Remediation (5 Fixes)
+            </button>
+            <button onclick="switchTab('architecture')" id="tab-architecture" class="tab-btn px-4 py-2.5 text-slate-400 hover:text-white transition flex items-center gap-2">
+                <span>🏗️</span> Architecture Design
             </button>
         </div>
 
@@ -638,6 +643,96 @@
                 </div>
             </div>
         </div>
+        <!-- ========================================== -->
+        <!-- TAB 6: ARCHITECTURE DESIGN                 -->
+        <!-- ========================================== -->
+        <div id="panel-architecture" class="tab-panel hidden space-y-6">
+
+            <!-- URL input -->
+            <div class="glass-panel p-6 rounded-xl border border-surfaceborder">
+                <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                    <span>🏗️</span> Architecture Design
+                </h2>
+                <p class="text-xs text-slate-400 mt-1">
+                    Enter the address of a website hosted in the connected AWS account. CloudSecOps maps the resources behind it and reports design faults and improvements.
+                </p>
+                <div class="flex flex-wrap gap-3 mt-4">
+                    <input id="archUrlInput" type="text" placeholder="https://your-site.example.com"
+                           onkeydown="if (event.key === 'Enter') analyzeArchitecture()"
+                           class="flex-1 min-w-[260px] bg-slate-900 border border-surfaceborder rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                    <button id="archAnalyzeBtn" onclick="analyzeArchitecture()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-lg text-sm font-semibold shadow-md shadow-indigo-600/20 transition">
+                        Analyze
+                    </button>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-3">
+                    Read-only. These findings are kept apart from the Overview tab: they do not change the compliance score, and no auto-fix is applied to them. An issue such as a public bucket can appear in both places with different advice.
+                </p>
+                <div id="archStatus" class="hidden mt-4 p-3 rounded-lg text-xs border"></div>
+            </div>
+
+            <div id="archResults" class="hidden space-y-6">
+
+                <!-- Summary cards -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="glass-panel p-4 rounded-xl border border-surfaceborder">
+                        <div class="flex justify-between items-start">
+                            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Architecture score</span>
+                            <span id="archGrade" class="text-xs px-2 py-0.5 rounded font-bold border"></span>
+                        </div>
+                        <div id="archScore" class="text-2xl font-extrabold text-white mt-2">0</div>
+                        <div class="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden">
+                            <div id="archScoreBar" class="h-1.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="glass-panel p-4 rounded-xl border border-surfaceborder">
+                        <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Findings</span>
+                        <p id="archFindingCount" class="text-2xl font-extrabold text-white mt-2">0</p>
+                        <p id="archFindingSplit" class="text-[11px] text-slate-400 mt-1"></p>
+                    </div>
+                    <div class="glass-panel p-4 rounded-xl border border-surfaceborder">
+                        <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Resources mapped</span>
+                        <p id="archResourceCount" class="text-2xl font-extrabold text-white mt-2">0</p>
+                        <p id="archLinkCount" class="text-[11px] text-slate-400 mt-1"></p>
+                    </div>
+                    <div class="glass-panel p-4 rounded-xl border border-surfaceborder">
+                        <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Entry point</span>
+                        <p id="archEntryType" class="text-base font-bold text-white mt-2"></p>
+                        <p id="archEntryName" class="text-[11px] text-slate-400 mt-1 font-mono break-all"></p>
+                    </div>
+                </div>
+
+                <!-- Diagram -->
+                <div class="glass-panel p-6 rounded-xl border border-surfaceborder">
+                    <h3 class="text-sm font-bold text-white">Architecture map</h3>
+                    <p class="text-[11px] text-slate-400 mt-1">
+                        Solid arrows are links configured in AWS. Dashed arrows were found in function settings. Permissions are listed separately below.
+                    </p>
+                    <div id="archDiagram" class="mt-4 overflow-x-auto"></div>
+                    <details class="mt-4">
+                        <summary id="archLinksSummary" class="text-xs text-indigo-300 cursor-pointer">All links</summary>
+                        <div id="archLinks" class="mt-3 space-y-1"></div>
+                    </details>
+                </div>
+
+                <!-- Findings -->
+                <div class="glass-panel p-6 rounded-xl border border-surfaceborder">
+                    <h3 class="text-sm font-bold text-white">Design findings</h3>
+                    <div id="archFindings" class="mt-4 space-y-3"></div>
+                </div>
+
+                <!-- Permissions and notes -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="glass-panel p-6 rounded-xl border border-surfaceborder">
+                        <h3 class="text-sm font-bold text-white">Function permissions</h3>
+                        <div id="archPermissions" class="mt-3 space-y-3"></div>
+                    </div>
+                    <div class="glass-panel p-6 rounded-xl border border-surfaceborder">
+                        <h3 class="text-sm font-bold text-white">Coverage notes</h3>
+                        <ul id="archNotes" class="mt-3 space-y-1.5 text-xs text-slate-400 list-disc pl-4"></ul>
+                    </div>
+                </div>
+            </div>
+        </div>
     </main>
 
     <!-- ========================================== -->
@@ -765,6 +860,270 @@
             if (tabId === 'cloudwatch') loadCloudWatchPreview();
             if (tabId === 'sns') loadSNSStatus();
             if (tabId === 'reports') loadReportsList();
+            if (tabId === 'architecture') loadLatestArchitecture();
+        }
+
+        // --- Architecture Design tab ---
+        // Everything from the server is written with textContent, never innerHTML,
+        // so a resource name can never be run as HTML.
+        const ARCH_TYPE_LABELS = {
+            s3_bucket: 'S3 bucket', s3_website: 'S3 website', cloudfront: 'CloudFront', load_balancer: 'Load balancer',
+            ec2_instance: 'EC2 instance', api_gateway: 'API Gateway', lambda_function: 'Lambda function',
+            dynamodb_table: 'DynamoDB table', sns_topic: 'SNS topic', sqs_queue: 'SQS queue',
+            eventbridge_schedule: 'Schedule', eventbridge_rule: 'EventBridge rule', step_function: 'Step Functions',
+            email_subscriber: 'Email subscriber', external_service: 'Outside service'
+        };
+        const ARCH_GROUPS = {
+            lambda_function: 'compute', ec2_instance: 'compute', step_function: 'compute',
+            s3_bucket: 'data', dynamodb_table: 'data',
+            external_service: 'outside'
+        };
+        const ARCH_SEVERITY_STYLE = {
+            CRITICAL: ['severity-critical', 'bg-red-500/20 text-red-300 border-red-500/40'],
+            HIGH: ['severity-high', 'bg-orange-500/20 text-orange-300 border-orange-500/40'],
+            MEDIUM: ['severity-medium', 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40'],
+            LOW: ['severity-low', 'bg-blue-500/20 text-blue-300 border-blue-500/40']
+        };
+        let archDiagramCount = 0;
+        if (window.mermaid) {
+            // useMaxWidth: false keeps the labels at a readable size; a wide map scrolls sideways.
+            mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict', flowchart: { useMaxWidth: false } });
+        }
+
+        function archEl(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined && text !== null) node.textContent = text;
+            return node;
+        }
+
+        function archTypeLabel(type) {
+            return ARCH_TYPE_LABELS[type] || String(type || 'resource').replace(/_/g, ' ');
+        }
+
+        function archSetStatus(message, kind) {
+            const box = document.getElementById('archStatus');
+            if (!message) { box.classList.add('hidden'); return; }
+            const styles = {
+                info: 'bg-indigo-500/10 border-indigo-500/30 text-indigo-200',
+                warn: 'bg-amber-500/10 border-amber-500/30 text-amber-200',
+                error: 'bg-red-500/10 border-red-500/30 text-red-300'
+            };
+            box.className = 'mt-4 p-3 rounded-lg text-xs border ' + (styles[kind] || styles.info);
+            box.textContent = message;
+        }
+
+        async function analyzeArchitecture() {
+            const url = document.getElementById('archUrlInput').value.trim();
+            if (!url) { archSetStatus('Enter the address of a website first.', 'warn'); return; }
+
+            const button = document.getElementById('archAnalyzeBtn');
+            button.disabled = true;
+            button.textContent = 'Analyzing...';
+            document.getElementById('archResults').classList.add('hidden');
+            archSetStatus('Looking at the site from outside, then reading the connected AWS account. This can take up to a minute.', 'info');
+
+            try {
+                const response = await fetch('/api/architecture/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                const data = await response.json();
+                if (!data.success) {
+                    archSetStatus(data.error || 'The analysis failed.', 'error');
+                } else {
+                    renderArchitecture(data);
+                }
+            } catch (e) {
+                archSetStatus('Could not reach the server: ' + e.message, 'error');
+            } finally {
+                button.disabled = false;
+                button.textContent = 'Analyze';
+            }
+        }
+
+        async function loadLatestArchitecture() {
+            if (!document.getElementById('archResults').classList.contains('hidden')) return;
+            try {
+                const data = await (await fetch('/api/architecture/latest')).json();
+                if (data.success && data.result) {
+                    document.getElementById('archUrlInput').value = data.result.url || '';
+                    renderArchitecture(data.result);
+                }
+            } catch (e) { /* nothing analyzed yet */ }
+        }
+
+        function renderArchitecture(result) {
+            const entry = result.entry_point || {};
+            const probe = result.probe || {};
+
+            // A site that is not in the connected account: say why, and show nothing else.
+            if (!entry.matched || !result.architecture) {
+                const httpsWorks = probe.https && probe.https.status !== undefined;
+                archSetStatus(
+                    (result.message || 'No matching resource was found.') +
+                    ' Seen from outside: ' + (probe.entry_type_label || 'Unknown') +
+                    ', HTTPS ' + (httpsWorks ? 'answers' : 'does not answer') + '.', 'warn');
+                document.getElementById('archResults').classList.add('hidden');
+                return;
+            }
+            archSetStatus(null);
+
+            const architecture = result.architecture;
+            const assessment = result.assessment || { findings: [], score: { overall: 0, grade: '-', by_severity: {} }, coverage_notes: [] };
+            const direct = architecture.edges.filter(e => e.confidence !== 'permission');
+            const permission = architecture.edges.filter(e => e.confidence === 'permission');
+            const nodes = {};
+            architecture.nodes.forEach(n => { nodes[n.id] = n; });
+            const label = id => nodes[id] ? archTypeLabel(nodes[id].type) + ' ' + nodes[id].name : id;
+
+            // Summary cards
+            const score = assessment.score;
+            const tone = score.overall >= 75 ? 'emerald' : (score.overall >= 60 ? 'amber' : 'red');
+            document.getElementById('archScore').textContent = score.overall + ' / 100';
+            const grade = document.getElementById('archGrade');
+            grade.textContent = 'Grade ' + score.grade;
+            grade.className = `text-xs px-2 py-0.5 rounded font-bold border bg-${tone}-500/20 text-${tone}-400 border-${tone}-500/30`;
+            const bar = document.getElementById('archScoreBar');
+            bar.className = `h-1.5 rounded-full transition-all duration-500 bg-${tone}-500`;
+            bar.style.width = score.overall + '%';
+            document.getElementById('archFindingCount').textContent = assessment.findings.length;
+            document.getElementById('archFindingSplit').textContent =
+                ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].filter(severity => score.by_severity[severity])
+                    .map(severity => score.by_severity[severity] + ' ' + severity.toLowerCase()).join(', ') || 'None';
+            document.getElementById('archResourceCount').textContent = architecture.nodes.length;
+            document.getElementById('archLinkCount').textContent = direct.length + ' direct links, ' + permission.length + ' permission links';
+            document.getElementById('archEntryType').textContent = archTypeLabel(entry.type);
+            document.getElementById('archEntryName').textContent = (entry.name || '') + (entry.region ? ' (' + entry.region + ')' : '');
+
+            // Links list
+            const links = document.getElementById('archLinks');
+            links.textContent = '';
+            direct.forEach(edge => {
+                const row = archEl('div', 'text-[11px] text-slate-300 font-mono');
+                row.textContent = label(edge.source) + '  --' + edge.relation + '-->  ' + label(edge.target) + '   [' + edge.confidence + ': ' + edge.evidence + ']';
+                links.appendChild(row);
+            });
+            document.getElementById('archLinksSummary').textContent = 'All direct links (' + direct.length + ')';
+
+            // Findings, grouped by rule so repeated findings share one card
+            const findings = document.getElementById('archFindings');
+            findings.textContent = '';
+            const groups = new Map();
+            assessment.findings.forEach(item => {
+                const key = item.severity + '|' + item.pillar + '|' + item.rule;
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(item);
+            });
+            if (groups.size === 0) {
+                findings.appendChild(archEl('p', 'text-xs text-emerald-400', 'No design faults were found by the current rules.'));
+            }
+            groups.forEach(items => {
+                const first = items[0];
+                const style = ARCH_SEVERITY_STYLE[first.severity] || ARCH_SEVERITY_STYLE.LOW;
+                const card = archEl('div', 'rounded-lg p-4 ' + style[0]);
+                const head = archEl('div', 'flex flex-wrap items-center gap-2');
+                head.appendChild(archEl('span', 'text-[10px] px-2 py-0.5 rounded font-bold border ' + style[1], first.severity));
+                head.appendChild(archEl('span', 'text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700', first.pillar));
+                head.appendChild(archEl('span', 'text-sm font-semibold text-white', first.title));
+                card.appendChild(head);
+                items.forEach(item => {
+                    const where = archEl('div', 'mt-2 text-xs text-slate-300');
+                    where.appendChild(archEl('span', 'text-slate-500', 'Where: '));
+                    where.appendChild(archEl('span', 'font-mono', item.resource));
+                    card.appendChild(where);
+                    const why = archEl('div', 'text-xs text-slate-300');
+                    why.appendChild(archEl('span', 'text-slate-500', 'Why: '));
+                    why.appendChild(archEl('span', '', item.evidence));
+                    card.appendChild(why);
+                });
+                const fix = archEl('div', 'mt-2 text-xs text-slate-200');
+                fix.appendChild(archEl('span', 'text-slate-500', 'Suggested change: '));
+                fix.appendChild(archEl('span', '', first.recommendation));
+                card.appendChild(fix);
+                findings.appendChild(card);
+            });
+
+            // Permissions, one block per IAM role
+            const permissions = document.getElementById('archPermissions');
+            permissions.textContent = '';
+            const roles = {};
+            permission.forEach(edge => {
+                const source = nodes[edge.source] || { name: edge.source, details: {} };
+                const role = String((source.details || {}).role || 'unknown').split('/').pop();
+                roles[role] = roles[role] || { functions: new Set(), targets: new Set() };
+                roles[role].functions.add(source.name);
+                roles[role].targets.add(label(edge.target));
+            });
+            if (Object.keys(roles).length === 0) {
+                permissions.appendChild(archEl('p', 'text-xs text-slate-400', 'No function permissions were found for these resources.'));
+            }
+            Object.keys(roles).sort().forEach(role => {
+                const functions = Array.from(roles[role].functions).sort();
+                const block = archEl('div', 'text-xs');
+                block.appendChild(archEl('div', 'font-mono text-indigo-300', role));
+                block.appendChild(archEl('div', 'text-slate-400 mt-0.5',
+                    (functions.length > 1 ? 'Shared by ' + functions.length + ' functions: ' : 'Used by: ') + functions.join(', ')));
+                block.appendChild(archEl('div', 'text-slate-300 mt-1', 'Allowed to use: ' + Array.from(roles[role].targets).sort().join(', ')));
+                permissions.appendChild(block);
+            });
+
+            // Notes
+            const notes = document.getElementById('archNotes');
+            notes.textContent = '';
+            const noteLines = (assessment.coverage_notes || []).slice();
+            const leftOver = Object.entries(architecture.not_linked || {}).map(([type, count]) => count + ' ' + archTypeLabel(type));
+            if (leftOver.length) noteLines.push('Seen in the account but not linked to this site: ' + leftOver.join(', '));
+            (architecture.unmatched_page_references || []).forEach(ref =>
+                noteLines.push('The page source mentions ' + ref.host + ', which was not found in this account and region.'));
+            if (result.analyzed_at) noteLines.push('Analyzed at ' + new Date(result.analyzed_at).toLocaleString());
+            noteLines.forEach(text => notes.appendChild(archEl('li', '', text)));
+
+            document.getElementById('archResults').classList.remove('hidden');
+            renderArchDiagram(architecture, direct);
+        }
+
+        function archMermaidText(architecture, direct) {
+            // Only letters, digits and a few safe symbols reach the diagram text.
+            const safe = text => String(text).replace(/[^A-Za-z0-9 _.:\/@*-]/g, ' ');
+            const ids = {};
+            const lines = ['flowchart TD'];
+            architecture.nodes.forEach((node, index) => {
+                ids[node.id] = 'n' + index;
+                const group = (node.details || {}).is_entry_point ? 'entry' : (ARCH_GROUPS[node.type] || 'other');
+                lines.push(`    n${index}["${safe(archTypeLabel(node.type))}<br/>${safe(node.name)}"]:::${group}`);
+            });
+            direct.forEach(edge => {
+                if (!ids[edge.source] || !ids[edge.target]) return;
+                const arrow = edge.confidence === 'inferred' ? '-.->' : '-->';
+                lines.push(`    ${ids[edge.source]} ${arrow}|${safe(edge.relation)}| ${ids[edge.target]}`);
+            });
+            lines.push('    classDef entry fill:#4338ca,stroke:#c7d2fe,color:#ffffff,stroke-width:2px');
+            lines.push('    classDef compute fill:#312e81,stroke:#818cf8,color:#e0e7ff');
+            lines.push('    classDef data fill:#134e4a,stroke:#2dd4bf,color:#ccfbf1');
+            lines.push('    classDef outside fill:#451a03,stroke:#f59e0b,color:#fde68a');
+            lines.push('    classDef other fill:#1e293b,stroke:#64748b,color:#e2e8f0');
+            return lines.join('\n');
+        }
+
+        async function renderArchDiagram(architecture, direct) {
+            const holder = document.getElementById('archDiagram');
+            holder.textContent = '';
+            if (!window.mermaid) {
+                holder.appendChild(archEl('p', 'text-xs text-amber-300',
+                    'The diagram library could not be loaded (it needs internet access). The links are listed under "All direct links".'));
+                return;
+            }
+            try {
+                archDiagramCount += 1;
+                const drawing = await mermaid.render('archDiagramSvg' + archDiagramCount, archMermaidText(architecture, direct));
+                holder.innerHTML = drawing.svg;
+            } catch (e) {
+                holder.textContent = '';
+                holder.appendChild(archEl('p', 'text-xs text-amber-300',
+                    'The diagram could not be drawn. The links are listed under "All direct links".'));
+            }
         }
 
         // --- Account Connection Management ---
