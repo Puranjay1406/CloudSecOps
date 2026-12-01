@@ -1,5 +1,8 @@
 import os
+import re
+import sys
 import json
+import yaml
 import decimal
 import boto3
 from datetime import datetime, timezone
@@ -16,7 +19,12 @@ from cloudwatch_dashboard import (
     DEFAULT_REGION
 )
 from alerter_package.alerter import process_alerts, send_test_alert
-from auto_remediate_package.auto_remediate import run_auto_remediation, remediate_single_finding
+from auto_remediate_package.auto_remediate import (
+    run_auto_remediation,
+    remediate_single_finding,
+    mark_finding_remediated,
+    find_finding
+)
 from report_generator_package.report_generator import (
     generate_and_store_report,
     list_generated_reports,
@@ -26,6 +34,13 @@ from auditor_package.auditor import run_runtime_audit
 from cost_analyzer_package.cost_analyzer import run_cost_analysis
 from risk_scorer_package.risk_scorer import run_risk_scoring
 from architecture_package.analyzer import run_architecture_analysis
+
+# Import IaC Scanner (directory uses a hyphen, so add to sys.path)
+_IAC_SCANNER_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'iac-scanner')
+if _IAC_SCANNER_DIR not in sys.path:
+    sys.path.insert(0, _IAC_SCANNER_DIR)
+from scanner import IaCScanner
+from cost_estimator import estimate_template_cost, rewrite_template_free_tier
 
 app = Flask(__name__)
 
@@ -161,6 +176,21 @@ class AWSAccountManager:
         return boto3.client('lambda', region_name=self.region)
 
 aws_mgr = AWSAccountManager()
+
+def dedupe_findings(findings):
+    """
+    Keeps the newest record for each (resource, issue) pair, so a finding saved by several
+    scans is shown and counted once. Details in brackets (key age, CPU %, volume size)
+    change between scans and are left out of the comparison.
+    """
+    newest_first = sorted(findings, key=lambda f: str(f.get('timestamp', '')), reverse=True)
+    kept = {}
+    for f in newest_first:
+        issue = re.sub(r'\s*\([^)]*\)', '', str(f.get('issue', ''))).strip().lower()
+        key = (str(f.get('resource_id')), issue)
+        if key not in kept:
+            kept[key] = f
+    return list(kept.values())
 
 def convert_dynamodb_item(item):
     """Safely converts DynamoDB item values (handling Decimal, low-level type dicts, strings)."""
@@ -304,7 +334,7 @@ def execute_full_sync():
     try:
         table = aws_mgr.get_dynamodb_table('SecurityFindings')
         raw_items = table.scan().get('Items', [])
-        findings = [convert_dynamodb_item(item) for item in raw_items]
+        findings = dedupe_findings([convert_dynamodb_item(item) for item in raw_items])
     except Exception as e:
         steps_log.append(f"Error fetching findings for metrics: {e}")
 
@@ -358,7 +388,7 @@ def get_findings():
         table = aws_mgr.get_dynamodb_table('SecurityFindings')
         response = table.scan(ConsistentRead=True)
         raw_items = response.get('Items', [])
-        findings = [convert_dynamodb_item(item) for item in raw_items]
+        findings = dedupe_findings([convert_dynamodb_item(item) for item in raw_items])
 
         # Sort: OPEN first, then by risk score descending
         findings.sort(key=lambda x: (
@@ -382,7 +412,7 @@ def get_summary():
         table = aws_mgr.get_dynamodb_table('SecurityFindings')
         response = table.scan(ConsistentRead=True)
         raw_items = response.get('Items', [])
-        findings = [convert_dynamodb_item(item) for item in raw_items]
+        findings = dedupe_findings([convert_dynamodb_item(item) for item in raw_items])
 
         total = len(findings)
         critical = 0
@@ -582,9 +612,35 @@ def trigger_auto_remediate():
 def remediate_single(finding_id):
     try:
         res = remediate_single_finding(finding_id, session=aws_mgr.session)
-        if res.get('success'):
-            return jsonify(res)
-        return jsonify(res), 400
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+@app.route('/api/resolve-finding/<finding_id>', methods=['POST'])
+def resolve_single(finding_id):
+    try:
+        data = request.get_json(silent=True) or {}
+        reason = data.get('reason', 'Manually resolved / acknowledged by operator')
+        table = aws_mgr.get_dynamodb_table('SecurityFindings')
+
+        item = find_finding(table, finding_id)
+        if not item:
+            return jsonify({"success": False, "error": f"Finding ID '{finding_id}' not found."}), 404
+
+        mark_finding_remediated(
+            table,
+            item['finding_id'],
+            item['timestamp'],
+            action_taken=reason,
+            resource_id=item.get('resource_id'),
+            issue=item.get('issue')
+        )
+        return jsonify({
+            "success": True,
+            "message": f"Finding marked as resolved: {reason}",
+            "finding_id": finding_id,
+            "action_taken": reason
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -654,6 +710,74 @@ def trigger_risk_scorer():
         })
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
+
+# --- Offline IaC Security & Cost Scanner Endpoint ---
+@app.route('/api/scan-iac', methods=['POST'])
+def scan_iac_template():
+    """Scan a CloudFormation YAML/JSON template offline for security issues and monthly cost."""
+    content = ''
+    if 'file' in request.files and request.files['file'].filename:
+        content = request.files['file'].read().decode('utf-8', errors='replace')
+    else:
+        data = request.get_json(silent=True) or {}
+        content = data.get('template', '')
+
+    if not content or not content.strip():
+        return jsonify({'success': False, 'error': 'Please provide a CloudFormation YAML or JSON template.'}), 400
+
+    if len(content.encode('utf-8')) > 200 * 1024:
+        return jsonify({'success': False, 'error': 'Template exceeds the 200 KB limit.'}), 400
+
+    try:
+        try:
+            template_dict = json.loads(content)
+        except json.JSONDecodeError:
+            template_dict = yaml.load(content, Loader=yaml.SafeLoader)
+    except Exception as e:
+        return jsonify({'success': False, 'error': f'Failed to parse template: {str(e)}'}), 400
+
+    result = IaCScanner().scan_dict(template_dict)
+    if 'error' in result:
+        return jsonify({'success': False, 'error': result['error']}), 400
+
+    return jsonify({
+        'success': True,
+        **result,
+        'cost_estimate': estimate_template_cost(template_dict)
+    })
+
+@app.route('/api/free-tier-rewrite', methods=['POST'])
+def free_tier_rewrite():
+    """Rewrite a CloudFormation YAML template to Free-Tier-safe types offline."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('template'), str):
+        return jsonify({'ok': False, 'error': 'Invalid input: JSON body with a string "template" field is required.'}), 400
+
+    template_text = data['template']
+    if not template_text.strip():
+        return jsonify({'ok': False, 'error': 'Template cannot be empty.'}), 400
+
+    if len(template_text.encode('utf-8')) > 200 * 1024:
+        return jsonify({'ok': False, 'error': 'Template exceeds the 200 KB limit.'}), 400
+
+    try:
+        parsed_before = yaml.load(template_text, Loader=yaml.SafeLoader)
+    except Exception as e:
+        return jsonify({'ok': False, 'error': f'Invalid YAML template: {str(e)}'}), 400
+
+    if not isinstance(parsed_before, dict) or 'Resources' not in parsed_before:
+        return jsonify({'ok': False, 'error': 'Invalid CloudFormation template: missing Resources section.'}), 400
+
+    rewritten_text, changes = rewrite_template_free_tier(template_text, parsed_before)
+    parsed_after = yaml.load(rewritten_text, Loader=yaml.SafeLoader)
+
+    return jsonify({
+        'ok': True,
+        'rewritten': rewritten_text,
+        'changes': changes,
+        'before': estimate_template_cost(parsed_before),
+        'after': estimate_template_cost(parsed_after),
+    })
 
 if __name__ == '__main__':
     print("Starting CloudSecOps Server on http://localhost:5000...")

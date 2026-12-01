@@ -179,6 +179,9 @@
             <button onclick="switchTab('architecture')" id="tab-architecture" class="tab-btn px-4 py-2.5 text-slate-400 hover:text-white transition flex items-center gap-2">
                 <span>🏗️</span> Architecture Design
             </button>
+            <button onclick="switchTab('iac')" id="tab-iac" class="tab-btn px-4 py-2.5 text-slate-400 hover:text-white transition flex items-center gap-2">
+                <span>📐</span> IaC & Cost Scanner
+            </button>
         </div>
 
         <!-- ========================================== -->
@@ -733,6 +736,152 @@
                 </div>
             </div>
         </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 7: OFFLINE IAC & COST SCANNER          -->
+        <!-- ========================================== -->
+        <div id="panel-iac" class="tab-panel hidden space-y-6">
+            <div class="glass-panel rounded-2xl p-6 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-base font-bold text-white flex items-center gap-2">
+                            <span>📐</span> Pre-Deployment IaC Security &amp; Cost Scanner
+                        </h2>
+                        <p class="text-xs text-slate-400 mt-1">
+                            Runs 100% offline with zero AWS API calls. Estimates monthly cost (730 hrs/mo), Free Tier eligibility, and CloudFormation security risks.
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="loadIacSample('free')" class="bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-500/40 px-3 py-1.5 rounded-lg text-xs font-medium transition">
+                            Load Free Tier Sample
+                        </button>
+                        <button onclick="loadIacSample('expensive')" class="bg-amber-950/60 hover:bg-amber-900/60 text-amber-300 border border-amber-500/40 px-3 py-1.5 rounded-lg text-xs font-medium transition">
+                            Load Expensive Sample
+                        </button>
+                        <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 px-3 py-1.5 rounded-lg text-xs font-medium transition">
+                            Upload YAML/JSON
+                            <input type="file" id="iacFileInput" accept=".yaml,.yml,.json" class="hidden" onchange="handleIacFileUpload(event)">
+                        </label>
+                    </div>
+                </div>
+
+                <textarea id="iacTemplateInput" rows="11" placeholder="Paste your AWS CloudFormation YAML or JSON template here..." class="w-full bg-slate-950/90 border border-surfaceborder rounded-xl p-4 text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"></textarea>
+
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] text-slate-500">Prices are approximate us-east-1 on-demand estimates. Confirm actual rates on the AWS Pricing page.</span>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="runFreeTierRewrite()" id="iacRewriteBtn" class="bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-lg transition">
+                            ✨ Make Free-Tier Safe
+                        </button>
+                        <button onclick="runIacScan()" id="iacScanBtn" class="bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white px-5 py-2 rounded-xl text-xs font-semibold shadow-lg transition">
+                            ⚡ Scan Template &amp; Estimate Cost
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Free-Tier Rewrite Results -->
+            <div id="iacRewriteSection" class="hidden space-y-5">
+                <div class="p-4 rounded-xl border border-amber-500/40 bg-amber-950/30 text-amber-200 text-xs">
+                    <strong>Review before use.</strong> Smaller instances can break apps that need more CPU or memory. Check that the AMI architecture is x86 (t3 is not ARM). Confirm Free Tier eligibility in your account and region.
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="text-xs text-slate-400">Before</div>
+                        <div id="rewriteBeforeBadge" class="text-xl font-extrabold text-white mt-1">$0.00/mo</div>
+                    </div>
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="text-xs text-slate-400">After</div>
+                        <div id="rewriteAfterBadge" class="text-xl font-extrabold text-emerald-400 mt-1">$0.00/mo</div>
+                    </div>
+                </div>
+
+                <div class="glass-panel rounded-2xl p-5">
+                    <h3 class="text-sm font-bold text-white mb-2">📝 Changes &amp; Recommendations</h3>
+                    <ul id="rewriteChangesList" class="space-y-1.5 text-xs text-slate-300"></ul>
+                </div>
+
+                <div class="glass-panel rounded-2xl p-5 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-bold text-white">🔍 Original vs. Rewritten Template</h3>
+                        <button onclick="copyRewrittenTemplate()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 px-3 py-1.5 rounded-lg text-xs font-medium transition">
+                            📋 Copy rewritten template
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div>
+                            <div class="text-[11px] font-semibold text-slate-400 mb-1">Original</div>
+                            <pre id="rewriteOriginalPre" class="bg-slate-950 border border-surfaceborder rounded-xl p-3 text-[11px] font-mono overflow-x-auto max-h-96"></pre>
+                        </div>
+                        <div>
+                            <div class="text-[11px] font-semibold text-emerald-400 mb-1">Rewritten</div>
+                            <pre id="rewriteUpdatedPre" class="bg-slate-950 border border-surfaceborder rounded-xl p-3 text-[11px] font-mono overflow-x-auto max-h-96"></pre>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Container -->
+            <div id="iacResultsSection" class="hidden space-y-6">
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="text-xs text-slate-400">Est. Monthly Cost</div>
+                        <div id="iacMonthlyCost" class="text-2xl font-extrabold text-white mt-1">$0.00</div>
+                    </div>
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="text-xs text-slate-400">Free Tier Fit</div>
+                        <div id="iacFreeTierFit" class="text-2xl font-extrabold mt-1">-</div>
+                    </div>
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="text-xs text-slate-400">Security Check</div>
+                        <div id="iacSecurityPass" class="text-2xl font-extrabold mt-1">-</div>
+                    </div>
+                    <div class="glass-panel rounded-xl p-4">
+                        <div class="text-xs text-slate-400">Resources Scanned</div>
+                        <div id="iacResourcesCount" class="text-2xl font-extrabold text-indigo-400 mt-1">0</div>
+                    </div>
+                </div>
+
+                <!-- Cost Breakdown Table -->
+                <div class="glass-panel rounded-2xl p-5">
+                    <h3 class="text-sm font-bold text-white mb-3">💰 Monthly Cost Breakdown</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="text-slate-400 border-b border-surfaceborder">
+                                <tr>
+                                    <th class="py-2 pr-4">Resource ID</th>
+                                    <th class="py-2 pr-4">Type</th>
+                                    <th class="py-2 pr-4">Instance / Class</th>
+                                    <th class="py-2 pr-4">Est. Monthly Cost</th>
+                                    <th class="py-2">Notes</th>
+                                </tr>
+                            </thead>
+                            <tbody id="iacCostTableBody" class="divide-y divide-slate-800/70"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- IaC Security Findings Table -->
+                <div class="glass-panel rounded-2xl p-5">
+                    <h3 class="text-sm font-bold text-white mb-3">🛡️ IaC Security Findings</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs">
+                            <thead class="text-slate-400 border-b border-surfaceborder">
+                                <tr>
+                                    <th class="py-2 pr-4">Severity</th>
+                                    <th class="py-2 pr-4">Resource ID</th>
+                                    <th class="py-2 pr-4">Rule</th>
+                                    <th class="py-2 pr-4">Description</th>
+                                    <th class="py-2">Recommendation</th>
+                                </tr>
+                            </thead>
+                            <tbody id="iacFindingsTableBody" class="divide-y divide-slate-800/70"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
     </main>
 
     <!-- ========================================== -->
@@ -837,6 +986,49 @@
                 </div>
             </div>
             <iframe id="reportPreviewIframe" class="w-full flex-1 bg-slate-950 border-none"></iframe>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL: REMEDIATION & MANUAL GUIDANCE MODAL -->
+    <!-- ========================================== -->
+    <div id="remediationModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-lg rounded-2xl flex flex-col overflow-hidden border border-indigo-500/40 shadow-2xl">
+            <div class="px-6 py-4 border-b border-surfaceborder flex items-center justify-between bg-slate-900">
+                <div class="flex items-center gap-2">
+                    <span id="remediationModalIcon" class="text-base">🛠️</span>
+                    <h3 id="remediationModalTitle" class="text-sm font-bold text-white">Remediation Action & Guidance</h3>
+                </div>
+                <button onclick="closeRemediationModal()" class="text-slate-400 hover:text-white text-lg">✕</button>
+            </div>
+            <div class="p-6 space-y-4 text-xs text-slate-300">
+                <div id="remediationModalBanner" class="p-3 rounded-lg border"></div>
+                <div>
+                    <div class="text-slate-400 font-medium mb-1">Target Resource:</div>
+                    <div id="remediationModalResource" class="font-mono text-slate-200 bg-slate-950/70 p-2 rounded border border-slate-800 break-all"></div>
+                </div>
+                <div>
+                    <div class="text-slate-400 font-medium mb-1">Detected Issue:</div>
+                    <div id="remediationModalIssue" class="text-slate-200 bg-slate-950/70 p-2 rounded border border-slate-800"></div>
+                </div>
+                <div id="remediationModalGuidanceWrapper" class="hidden">
+                    <div class="text-slate-400 font-medium mb-1">Recommended AWS Console Resolution:</div>
+                    <pre id="remediationModalGuidance" class="whitespace-pre-wrap font-sans text-slate-300 bg-slate-950/90 p-3 rounded-lg border border-slate-800 max-h-48 overflow-y-auto leading-relaxed"></pre>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-surfaceborder bg-slate-900/50 flex items-center justify-between gap-3">
+                <button onclick="closeRemediationModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                    Close
+                </button>
+                <div class="flex items-center gap-2">
+                    <button id="remediationModalResolveBtn" onclick="confirmManualResolve()" class="hidden px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-sm">
+                        ✅ Mark as Resolved
+                    </button>
+                    <button id="remediationModalRetryBtn" onclick="retryRemediation()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-sm">
+                        ⚡ Retry Fix
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -1434,26 +1626,107 @@
             }).join('');
         }
 
-        // --- Single Finding Remediation ---
+        // --- Single Finding Remediation & Guidance Modal ---
+        let activeRemediationFindingId = null;
+        let activeRemediationBtn = null;
+
         async function remediateFinding(findingId, btnElement) {
+            activeRemediationFindingId = findingId;
+            activeRemediationBtn = btnElement;
+
             btnElement.disabled = true;
             btnElement.innerHTML = `<span>⏳</span> Fixing...`;
+
             try {
-                const res = await fetch(`/api/remediate-finding/${findingId}`, { method: 'POST' });
+                const res = await fetch(`/api/remediate-finding/${encodeURIComponent(findingId)}`, { method: 'POST' });
                 const data = await res.json();
                 if (data.success) {
                     btnElement.className = "bg-emerald-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded";
                     btnElement.textContent = "✅ Fixed";
+                    showToast(data.message || 'Finding successfully remediated!', 'success');
                     setTimeout(refreshData, 1200);
                 } else {
-                    alert(`Remediation notice: ${data.error}`);
                     btnElement.disabled = false;
                     btnElement.textContent = "⚡ Fix Now";
+                    openRemediationModal(findingId, data);
                 }
             } catch (e) {
-                alert(`Error remediating: ${e.message}`);
                 btnElement.disabled = false;
                 btnElement.textContent = "⚡ Fix Now";
+                showToast(`Error connecting to server: ${e.message}`, 'error');
+            }
+        }
+
+        function openRemediationModal(findingId, data) {
+            document.getElementById('remediationModalResource').textContent = data.resource_id || 'AWS Resource';
+            document.getElementById('remediationModalIssue').textContent = data.issue || 'Security finding';
+
+            const banner = document.getElementById('remediationModalBanner');
+            banner.className = "p-3 rounded-lg border bg-amber-950/60 border-amber-500/40 text-amber-200 leading-relaxed";
+            banner.textContent = data.error || "Automated remediation could not be applied directly.";
+
+            const guidanceWrapper = document.getElementById('remediationModalGuidanceWrapper');
+            const guidancePre = document.getElementById('remediationModalGuidance');
+            if (data.manual_guidance) {
+                guidancePre.textContent = data.manual_guidance;
+                guidanceWrapper.classList.remove('hidden');
+            } else {
+                guidanceWrapper.classList.add('hidden');
+            }
+
+            const resolveBtn = document.getElementById('remediationModalResolveBtn');
+            if (data.can_manual_resolve) {
+                resolveBtn.classList.remove('hidden');
+                resolveBtn.disabled = false;
+                resolveBtn.textContent = "✅ Mark as Resolved";
+            } else {
+                resolveBtn.classList.add('hidden');
+            }
+
+            document.getElementById('remediationModal').classList.remove('hidden');
+        }
+
+        function closeRemediationModal() {
+            document.getElementById('remediationModal').classList.add('hidden');
+        }
+
+        async function confirmManualResolve() {
+            if (!activeRemediationFindingId) return;
+            const resolveBtn = document.getElementById('remediationModalResolveBtn');
+            resolveBtn.disabled = true;
+            resolveBtn.textContent = "⏳ Resolving...";
+
+            try {
+                const res = await fetch(`/api/resolve-finding/${encodeURIComponent(activeRemediationFindingId)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reason: 'Manually verified / acknowledged by operator' })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(data.message || 'Finding marked as resolved.', 'success');
+                    closeRemediationModal();
+                    if (activeRemediationBtn) {
+                        activeRemediationBtn.className = "bg-emerald-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded";
+                        activeRemediationBtn.textContent = "✅ Resolved";
+                    }
+                    setTimeout(refreshData, 1000);
+                } else {
+                    showToast(`Could not resolve finding: ${data.error}`, 'error');
+                    resolveBtn.disabled = false;
+                    resolveBtn.textContent = "✅ Mark as Resolved";
+                }
+            } catch (e) {
+                showToast(`Error: ${e.message}`, 'error');
+                resolveBtn.disabled = false;
+                resolveBtn.textContent = "✅ Mark as Resolved";
+            }
+        }
+
+        function retryRemediation() {
+            closeRemediationModal();
+            if (activeRemediationFindingId && activeRemediationBtn) {
+                remediateFinding(activeRemediationFindingId, activeRemediationBtn);
             }
         }
 
@@ -1741,6 +2014,232 @@
                     }
                 }
             });
+        }
+
+        // --- Toast Notification System ---
+        function showToast(message, type = 'info') {
+            let container = document.getElementById('toastContainer');
+            if (!container) {
+                container = document.createElement('div');
+                container.id = 'toastContainer';
+                container.className = 'fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none';
+                document.body.appendChild(container);
+            }
+            const toast = document.createElement('div');
+            const bgClass = type === 'success' ? 'bg-emerald-950 border-emerald-500/50 text-emerald-200' :
+                            type === 'error' ? 'bg-red-950 border-red-500/50 text-red-200' :
+                            'bg-slate-900 border-indigo-500/50 text-slate-200';
+            toast.className = `p-3.5 rounded-xl border text-xs shadow-2xl backdrop-blur-md pointer-events-auto flex items-center gap-2.5 transition-all duration-300 transform translate-y-2 opacity-0 ${bgClass}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 350);
+            }, 4000);
+        }
+
+        // --- Offline IaC & Cost Scanner ---
+        const IAC_SAMPLES = {
+            free: `AWSTemplateFormatVersion: '2010-09-09'\nResources:\n  FreeTierWebServer:\n    Type: AWS::EC2::Instance\n    Properties:\n      InstanceType: t3.micro\n      ImageId: ami-0c55b159cbfafe1f0\n      Tags:\n        - Key: Owner\n          Value: CloudSecOps`,
+            expensive: `AWSTemplateFormatVersion: '2010-09-09'\nResources:\n  AppServer:\n    Type: AWS::EC2::Instance\n    Properties:\n      InstanceType: m5.large\n      ImageId: ami-0c55b159cbfafe1f0\n      Tags:\n        - Key: Owner\n          Value: CloudSecOps\n  PublicNatGateway:\n    Type: AWS::EC2::NatGateway\n    Properties:\n      AllocationId: eipalloc-12345678\n      SubnetId: subnet-12345678`
+        };
+
+        function loadIacSample(kind) {
+            document.getElementById('iacTemplateInput').value = IAC_SAMPLES[kind] || '';
+            runIacScan();
+        }
+
+        function handleIacFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                document.getElementById('iacTemplateInput').value = e.target.result;
+                runIacScan();
+            };
+            reader.readAsText(file);
+        }
+
+        async function runIacScan() {
+            const template = document.getElementById('iacTemplateInput').value;
+            if (!template.trim()) {
+                showToast('Please paste or upload a CloudFormation template first.', 'error');
+                return;
+            }
+            const btn = document.getElementById('iacScanBtn');
+            btn.disabled = true;
+            btn.textContent = 'Scanning...';
+            try {
+                const res = await fetch('/api/scan-iac', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ template })
+                });
+                const data = await res.json();
+                if (!data.success) {
+                    showToast(data.error || 'Failed to scan template', 'error');
+                    return;
+                }
+                renderIacResults(data);
+                showToast('IaC scan & cost estimate completed.', 'success');
+            } catch (err) {
+                showToast('Error scanning template: ' + err.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '⚡ Scan Template & Estimate Cost';
+            }
+        }
+
+        function renderIacResults(data) {
+            document.getElementById('iacResultsSection').classList.remove('hidden');
+            const ce = data.cost_estimate || {};
+            const cost = Number(ce.estimated_monthly_cost_usd || 0).toFixed(2);
+            document.getElementById('iacMonthlyCost').textContent = `$${cost}`;
+
+            const ftEl = document.getElementById('iacFreeTierFit');
+            if (ce.free_tier_fit) {
+                ftEl.textContent = 'YES';
+                ftEl.className = 'text-2xl font-extrabold text-emerald-400 mt-1';
+            } else {
+                ftEl.textContent = 'NO';
+                ftEl.className = 'text-2xl font-extrabold text-amber-400 mt-1';
+            }
+
+            const passEl = document.getElementById('iacSecurityPass');
+            if (data.pass) {
+                passEl.textContent = 'PASS';
+                passEl.className = 'text-2xl font-extrabold text-emerald-400 mt-1';
+            } else {
+                passEl.textContent = `FAIL (${(data.findings || []).length})`;
+                passEl.className = 'text-2xl font-extrabold text-red-400 mt-1';
+            }
+
+            document.getElementById('iacResourcesCount').textContent = (data.summary && data.summary.resources_scanned) || 0;
+
+            const costBody = document.getElementById('iacCostTableBody');
+            const items = ce.line_items || [];
+            if (items.length === 0) {
+                costBody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-slate-500">No billable resources detected in template.</td></tr>';
+            } else {
+                costBody.innerHTML = items.map(item => `
+                    <tr class="hover:bg-slate-800/40">
+                        <td class="py-2.5 pr-4 font-mono text-white">${escapeHtml(item.resource_id)}</td>
+                        <td class="py-2.5 pr-4 text-slate-300">${escapeHtml(item.resource_type)}</td>
+                        <td class="py-2.5 pr-4 font-mono text-indigo-300">${escapeHtml(item.instance_type || '-')}</td>
+                        <td class="py-2.5 pr-4 font-semibold text-white">$${Number(item.monthly_cost_usd || 0).toFixed(2)}/mo</td>
+                        <td class="py-2.5 text-slate-400">${escapeHtml(item.note || '')}</td>
+                    </tr>
+                `).join('');
+            }
+
+            const findingsBody = document.getElementById('iacFindingsTableBody');
+            const findings = data.findings || [];
+            if (findings.length === 0) {
+                findingsBody.innerHTML = '<tr><td colspan="5" class="py-4 text-center text-emerald-400">No security issues detected in this template.</td></tr>';
+            } else {
+                findingsBody.innerHTML = findings.map(f => `
+                    <tr class="hover:bg-slate-800/40">
+                        <td class="py-2.5 pr-4 font-bold text-amber-300">${escapeHtml(f.severity)}</td>
+                        <td class="py-2.5 pr-4 font-mono text-white">${escapeHtml(f.resource_id)}</td>
+                        <td class="py-2.5 pr-4 font-mono text-indigo-300">${escapeHtml(f.rule)}</td>
+                        <td class="py-2.5 pr-4 text-slate-300">${escapeHtml(f.description)}</td>
+                        <td class="py-2.5 text-slate-400">${escapeHtml(f.recommendation)}</td>
+                    </tr>
+                `).join('');
+            }
+        }
+
+        let lastRewrittenTemplate = '';
+
+        async function runFreeTierRewrite() {
+            const template = document.getElementById('iacTemplateInput').value;
+            if (!template.trim()) {
+                showToast('Please paste or upload a CloudFormation template first.', 'error');
+                return;
+            }
+            const btn = document.getElementById('iacRewriteBtn');
+            btn.disabled = true;
+            btn.textContent = 'Rewriting...';
+            try {
+                const res = await fetch('/api/free-tier-rewrite', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ template })
+                });
+                const data = await res.json();
+                if (!data.ok) {
+                    showToast(data.error || 'Failed to rewrite template', 'error');
+                    return;
+                }
+                renderRewriteResults(template, data);
+                showToast('Free-Tier rewrite generated.', 'success');
+            } catch (err) {
+                showToast('Error rewriting template: ' + err.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '✨ Make Free-Tier Safe';
+            }
+        }
+
+        function escapeHtml(text) {
+            return String(text === undefined || text === null ? '' : text)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function renderRewriteResults(originalText, data) {
+            lastRewrittenTemplate = data.rewritten || '';
+            document.getElementById('iacRewriteSection').classList.remove('hidden');
+
+            const b = data.before || {};
+            const a = data.after || {};
+            const bFit = b.free_tier_fit ? 'FITS' : 'EXCEEDS';
+            const aFit = a.free_tier_fit ? 'FITS' : 'EXCEEDS';
+
+            const bEl = document.getElementById('rewriteBeforeBadge');
+            bEl.textContent = `$${Number(b.estimated_monthly_cost_usd || 0).toFixed(2)}/mo → ${bFit}`;
+            bEl.className = `text-xl font-extrabold mt-1 ${b.free_tier_fit ? 'text-emerald-400' : 'text-amber-400'}`;
+
+            const aEl = document.getElementById('rewriteAfterBadge');
+            aEl.textContent = `$${Number(a.estimated_monthly_cost_usd || 0).toFixed(2)}/mo → ${aFit}`;
+            aEl.className = `text-xl font-extrabold mt-1 ${a.free_tier_fit ? 'text-emerald-400' : 'text-amber-400'}`;
+
+            const changesList = document.getElementById('rewriteChangesList');
+            const changes = data.changes || [];
+            if (changes.length === 0) {
+                changesList.innerHTML = '<li class="text-emerald-400">No changes needed — template is already Free-Tier safe.</li>';
+            } else {
+                changesList.innerHTML = changes.map(c =>
+                    `<li><span class="font-mono text-indigo-300">${escapeHtml(c.resource_id)}</span> (${escapeHtml(c.field)}): <span class="text-amber-300">${escapeHtml(c.old)}</span> → <span class="text-emerald-300">${escapeHtml(c.new)}</span> — ${escapeHtml(c.reason)}</li>`
+                ).join('');
+            }
+
+            const origLines = originalText.split(/\r?\n/);
+            const newLines = lastRewrittenTemplate.split(/\r?\n/);
+            const maxLen = Math.max(origLines.length, newLines.length);
+            let origHtml = '';
+            let newHtml = '';
+            for (let i = 0; i < maxLen; i++) {
+                const ol = origLines[i] !== undefined ? origLines[i] : '';
+                const nl = newLines[i] !== undefined ? newLines[i] : '';
+                const changed = ol !== nl;
+                origHtml += `<div class="${changed ? 'bg-red-950/60 text-red-200 px-1 rounded' : 'text-slate-300'}">${escapeHtml(ol) || ' '}</div>`;
+                newHtml += `<div class="${changed ? 'bg-emerald-950/60 text-emerald-200 px-1 rounded' : 'text-slate-300'}">${escapeHtml(nl) || ' '}</div>`;
+            }
+            document.getElementById('rewriteOriginalPre').innerHTML = origHtml;
+            document.getElementById('rewriteUpdatedPre').innerHTML = newHtml;
+        }
+
+        async function copyRewrittenTemplate() {
+            if (!lastRewrittenTemplate) return;
+            try {
+                await navigator.clipboard.writeText(lastRewrittenTemplate);
+                showToast('Rewritten template copied to clipboard.', 'success');
+            } catch (e) {
+                showToast('Could not copy to clipboard.', 'error');
+            }
         }
 
         // --- Initial Load ---

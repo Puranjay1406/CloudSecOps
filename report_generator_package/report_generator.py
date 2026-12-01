@@ -7,10 +7,20 @@ from botocore.exceptions import ClientError
 TABLE_NAME = os.environ.get('TABLE_NAME', 'SecurityFindings')
 REPORTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'reports')
 
-def get_clients(session=None):
-    if session:
-        return session.client('s3'), session.resource('dynamodb'), session.client('sts')
-    return boto3.client('s3'), boto3.resource('dynamodb'), boto3.client('sts')
+DEFAULT_REGION = os.environ.get('AWS_DEFAULT_REGION', 'ap-south-1')
+
+def resolve_region(session=None, region=None):
+    """Region to use: the one asked for, else the connected session's own, else the default."""
+    return region or getattr(session, 'region_name', None) or DEFAULT_REGION
+
+def get_clients(session=None, region=None):
+    reg = resolve_region(session, region)
+    source = session if session else boto3
+    return (
+        source.client('s3', region_name=reg),
+        source.resource('dynamodb', region_name=reg),
+        source.client('sts', region_name=reg)
+    )
 
 def lambda_handler(event, context):
     """
@@ -435,7 +445,7 @@ def generate_and_store_report(session=None, region="ap-south-1"):
     """
     Generates report, saves locally to reports/, and attempts upload to S3.
     """
-    s3_client, dynamodb, sts_client = get_clients(session)
+    s3_client, dynamodb, sts_client = get_clients(session, region)
     table = dynamodb.Table(TABLE_NAME)
 
     # 1. Get Account ID

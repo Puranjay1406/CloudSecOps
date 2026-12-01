@@ -5,15 +5,19 @@ from datetime import datetime, timezone
 TABLE_NAME = os.environ.get('TABLE_NAME', 'SecurityFindings')
 SNS_TOPIC_ARN = os.environ.get('SNS_TOPIC_ARN')
 
-def get_sns_client(session=None):
-    if session:
-        return session.client('sns')
-    return boto3.client('sns')
+DEFAULT_REGION = os.environ.get('AWS_DEFAULT_REGION', 'ap-south-1')
 
-def get_dynamodb_resource(session=None):
-    if session:
-        return session.resource('dynamodb')
-    return boto3.resource('dynamodb')
+def resolve_region(session=None, region=None):
+    """Region to use: the one asked for, else the connected session's own, else the default."""
+    return region or getattr(session, 'region_name', None) or DEFAULT_REGION
+
+def get_sns_client(session=None, region=None):
+    reg = resolve_region(session, region)
+    return (session if session else boto3).client('sns', region_name=reg)
+
+def get_dynamodb_resource(session=None, region=None):
+    reg = resolve_region(session, region)
+    return (session if session else boto3).resource('dynamodb', region_name=reg)
 
 def lambda_handler(event, context):
     """

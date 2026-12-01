@@ -1,12 +1,26 @@
 import os
+import re
 import uuid
 from datetime import datetime, timezone, timedelta
 import boto3
 
+DEFAULT_REGION = os.environ.get('AWS_DEFAULT_REGION', 'ap-south-1')
+
+def resolve_region(session=None, region=None):
+    """Region to use: the one asked for, else the connected session's own, else the default."""
+    return region or getattr(session, 'region_name', None) or DEFAULT_REGION
+
+def get_clients(session=None, region=None):
+    reg = resolve_region(session, region)
+    source = session if session else boto3
+    return (
+        source.client('ec2', region_name=reg),
+        source.client('cloudwatch', region_name=reg),
+        source.resource('dynamodb', region_name=reg)
+    )
+
 # Initialize Clients
-ec2_client = boto3.client('ec2')
-cloudwatch_client = boto3.client('cloudwatch')
-dynamodb = boto3.resource('dynamodb')
+ec2_client, cloudwatch_client, dynamodb = get_clients()
 
 TABLE_NAME = os.environ.get('TABLE_NAME', 'SecurityFindings')
 table = dynamodb.Table(TABLE_NAME)
@@ -96,6 +110,8 @@ def create_cost_finding(resource_id, resource_type, severity, issue, cost_impact
     }
 
 def save_findings_to_dynamodb(findings):
+    if not findings:
+        return
     with table.batch_writer() as batch:
         for finding in findings:
             batch.put_item(Item=finding)
